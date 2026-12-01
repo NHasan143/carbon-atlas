@@ -1,6 +1,7 @@
 ---
 import AtlasLayout from '../layouts/AtlasLayout.astro';
 import AtlasFooter from '../components/AtlasFooter.astro';
+import { COUNTRY_COUNT, YEAR_START, YEAR_END } from '../data/range';
 import AccountLine from '../components/knowledge/AccountLine.astro';
 import BalanceRail from '../components/knowledge/BalanceRail.astro';
 import EntryBar from '../components/knowledge/EntryBar.astro';
@@ -38,7 +39,7 @@ const atlasLinks = [
   {
     href: `${base}/?mapMetric=co2_per_capita&view=change`,
     title: 'Who has actually cut emissions per person',
-    note: 'The World View map, showing change since 1990 rather than a single year.',
+    note: `The World View map, showing change since ${YEAR_START} rather than a single year.`,
   },
   {
     href: `${base}/?mapMetric=renewables_share_energy`,
@@ -260,8 +261,8 @@ const atlasLinks = [
         <section id="line-06" class="close" aria-labelledby="close-title">
           <h2 id="close-title" class="close-title">Now read it country by country.</h2>
           <p class="close-standfirst">
-            The account above is global. The atlas holds the same story for 217 countries and
-            territories from 1990 to 2024 — who emits, who has cut, and what their energy actually
+            The account above is global. The atlas holds the same story for {COUNTRY_COUNT} countries and
+            territories from {YEAR_START} to {YEAR_END} — who emits, who has cut, and what their energy actually
             runs on. Each link opens the atlas on that question.
           </p>
           <ul class="close-list">

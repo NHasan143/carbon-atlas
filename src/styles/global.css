@@ -42,7 +42,7 @@
     --trend-good:oklch(54% 0.1 155);
     --trend-bad:oklch(55% 0.12 27);
     /* Change map: -1 sits next to "about the same", -3 is the strongest.
-       Hex, not oklch: Plotly cannot parse oklch and silently swaps in its own scale.
+       Hex, not oklch: Highcharts cannot parse oklch, so a band colour would come out wrong.
        The middle band is sand-tinted so "about the same" never reads as the gray "no data". */
     --band-mid:#eee4cb;
     --band-good-1:#acd7ba; --band-good-2:#5ca477; --band-good-3:#236e44;

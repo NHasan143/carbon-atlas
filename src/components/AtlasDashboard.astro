@@ -6,6 +6,7 @@ import Hero from './Hero.astro';
 import MetricSelect from './MetricSelect.astro';
 import Panel from './Panel.astro';
 import SoundToggle from './SoundToggle.astro';
+import { YEAR_START, YEAR_END, YEAR_RANGE } from '../data/range';
 ---
 
   <Hero />
@@ -18,7 +19,7 @@ import SoundToggle from './SoundToggle.astro';
     <Panel id="nowComparing" title="The Comparison" description="A precise snapshot of every atlas metric for your selected countries and year. Arrows show the change from the year before: green is better for the planet, red is worse." class="snapshot-section">
       <div class="section-toolbar">
         <span>Selected year</span>
-        <strong data-year-output>2024</strong>
+        <strong data-year-output>{YEAR_END}</strong>
       </div>
       <div class="table-frame">
         <p id="compareScrollHint" class="table-scroll-hint">Swipe sideways to see every metric. Country names stay pinned.</p>
@@ -46,7 +47,7 @@ import SoundToggle from './SoundToggle.astro';
           </div>
           <div class="lg:mt-auto">
             <span class="block text-xs font-semibold text-muted">Selected year</span>
-            <strong class="mt-1 block font-mono text-3xl tabular-nums" data-year-output>2024</strong>
+            <strong class="mt-1 block font-mono text-3xl tabular-nums" data-year-output>{YEAR_END}</strong>
           </div>
         </aside>
         <div class="chart-stage min-w-0 rounded-xl border border-line bg-surface p-2 sm:p-4">
@@ -66,14 +67,14 @@ import SoundToggle from './SoundToggle.astro';
       <p id="choroCaption" class="mx-auto mt-5 max-w-[90ch] text-center text-[12.5px] leading-relaxed text-balance text-muted xl:max-w-none xl:whitespace-nowrap"></p>
     </Panel>
 
-    <Panel id="rankings" title="The Rankings" description="The two ends of the same distribution, side by side: who leads, who trails, and who has travelled furthest since 1990." class="rankings-section">
+    <Panel id="rankings" title="The Rankings" description={`The two ends of the same distribution, side by side: who leads, who trails, and who has travelled furthest since ${YEAR_START}.`} class="rankings-section">
       <div class="chart-toolbar mb-6 flex flex-wrap items-end justify-between gap-5 rounded-xl bg-field p-5">
         <div class="flex flex-1 flex-wrap gap-4">
           <MetricSelect id="rankMetric" label="Rank by" />
         </div>
         <div class="text-right">
           <span class="block text-xs font-semibold text-muted">Selected year</span>
-          <strong class="mt-1 block font-mono text-2xl tabular-nums" data-year-output>2024</strong>
+          <strong class="mt-1 block font-mono text-2xl tabular-nums" data-year-output>{YEAR_END}</strong>
         </div>
       </div>
 
@@ -104,7 +105,7 @@ import SoundToggle from './SoundToggle.astro';
       <div class="mt-10">
         <div class="chart-toolbar mb-4 flex flex-wrap items-end justify-between gap-5 rounded-xl bg-field p-5">
           <div class="min-w-0 flex-1">
-            <h3 class="text-[15px] font-semibold">Biggest movers since 1990</h3>
+            <h3 class="text-[15px] font-semibold">Biggest movers since {YEAR_START}</h3>
             <p id="rankMoveSub" class="mt-1 max-w-[56ch] text-[12.5px] leading-relaxed text-muted"></p>
           </div>
           <fieldset class="min-w-0 max-sm:basis-full">
@@ -147,18 +148,18 @@ import SoundToggle from './SoundToggle.astro';
         </div>
         <div class="text-right">
           <span class="block text-xs font-semibold text-muted">Selected year</span>
-          <strong class="mt-1 block font-mono text-2xl tabular-nums" data-year-output>2024</strong>
+          <strong class="mt-1 block font-mono text-2xl tabular-nums" data-year-output>{YEAR_END}</strong>
         </div>
       </div>
       <div class="chart-stage min-w-0 rounded-xl border border-line bg-surface p-2 sm:p-4">
-        <div id="scatterChart" class="h-[380px] w-full sm:h-[460px]" aria-label="Country metric and population comparison"></div>
+        <div id="scatterChart" class="h-[380px] w-full sm:h-[460px]" role="img" aria-label="Country metric and population comparison"></div>
       </div>
     </Panel>
 
-    <Panel id="trends" title="The Trends Side by Side" description="Read the complete 1990–2024 record for the same countries. The dashed marker keeps your selected year visible across every metric." class="trends-section">
+    <Panel id="trends" title="The Trends Side by Side" description={`Read the complete ${YEAR_RANGE} record for the same countries. The dashed marker keeps your selected year visible across every metric.`} class="trends-section">
       <div class="section-toolbar mb-6">
         <span>Cross-chart marker</span>
-        <strong data-year-output>2024</strong>
+        <strong data-year-output>{YEAR_END}</strong>
       </div>
       <div id="smGrid" class="trend-grid grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"></div>
     </Panel>
@@ -167,7 +168,6 @@ import SoundToggle from './SoundToggle.astro';
   </div>
 
 <script>
-import type { Data, Layout, Shape, Annotations, ScatterLine, PlotlyHTMLElement } from 'plotly.js';
 import type Highcharts from 'highcharts';
 import COUNTRY_FLAGS from '../data/country-flags.json';
 
@@ -196,17 +196,17 @@ interface AtlasData {
     sources: { id: string; name: string; url: string; version: string | null; sha256: string; retrievedAt: string }[];
   };
 }
-interface Bubble { x: number; y: number; size: number; text: string; }
-interface TrendTrace {
-  type: 'scatter';
-  mode: 'lines';
+interface Bubble {
+  id: string;
   name: string;
-  x: number[];
-  y: number[];
-  line: Partial<ScatterLine> & { color: string };
-  hovertemplate: string;
-  showlegend: boolean;
+  x: number;
+  y: number;
+  /** Drawn size: population, raised to the floor that keeps a bubble visible. */
+  z: number;
+  custom: { population: number | null };
+  dataLabels?: { y: number };
 }
+interface TrendLine { name: string; color: string; data: [number, number][]; }
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -215,7 +215,6 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 function initAtlas(){
-  let Plotly: typeof import('plotly.js');
   let Highcharts: typeof import('highcharts');
   let mapChart: Highcharts.MapChart | null = null;
   let MAP_TOPOLOGY: TopoGeometryFile | null = null;
@@ -224,8 +223,8 @@ function initAtlas(){
   let YEARS: number[] = [];
   const COUNTRIES_BY_ISO: Record<string, Country> = {};
   let COUNTRIES_SORTED: Country[] = [];
-  // ISO codes that have a shape in world_110m.json. Plotly's hover throws on
-  // any location it cannot draw, so every map layer lists only these.
+  // ISO codes that have a shape in world_110m.json. Every map layer lists
+  // only these, so no country is claimed that the globe cannot draw.
   let MAP_ISOS = new Set<string>();
   let MAP_COUNTRIES: Country[] = [];
   var currentYearIdx = 0;
@@ -249,11 +248,14 @@ function initAtlas(){
     rankBasis = "pct";
     mapView = params.get("view") === "change" ? "change" : "level";
 
+    // The links the atlas writes always carry three slots ("USA,,"), but a
+    // hand-typed or shortened one may not: fill the slots in order, leave the
+    // rest empty, and ignore anything past the third.
     const countries = params.get("countries")?.split(",");
-    if (countries?.length === 3){
+    if (countries){
       const seen = new Set<string>();
-      highlighted = countries.map(function(value){
-        const iso = value.toUpperCase();
+      highlighted = [0, 1, 2].map(function(slot){
+        const iso = (countries[slot] || "").trim().toUpperCase();
         if (!COUNTRIES_BY_ISO[iso] || seen.has(iso)) return "";
         seen.add(iso);
         return iso;
@@ -353,17 +355,13 @@ function initAtlas(){
   setControlsEnabled(false);
   const assetBase = import.meta.env.BASE_URL.replace(/\/$/, '') + '/';
   Promise.all([
-    import("plotly.js-dist-min").then(function(module){
-      Plotly = module.default;
-    }).catch(function(){
-      throw new Error("The chart library could not load. Reload the atlas to try again.");
-    }),
-    // Highmaps carries the map series types; bundled, so nothing is fetched
-    // from a CDN at runtime.
+    // One chart library for the whole page. Highmaps is the full Highcharts
+    // core plus the map series, so it also draws the bubble chart and the
+    // trend lines. Bundled, so nothing is fetched from a CDN at runtime.
     import("highcharts/highmaps").then(function(module){
       Highcharts = (module.default || module) as typeof import('highcharts');
     }).catch(function(){
-      throw new Error("The map library could not load. Reload the atlas to try again.");
+      throw new Error("The chart library could not load. Reload the atlas to try again.");
     }),
     // The globe's own geometry, self-hosted. Highcharts joins on a property
     // rather than the feature id, so the ISO3 is copied into properties here.
@@ -386,7 +384,7 @@ function initAtlas(){
     }).catch(function(){
       throw new Error("The atlas data could not load. Check your connection and reload the atlas.");
     })
-  ]).then(function([, , , d]){
+  ]).then(function([, , d]){
     DATA = d;
     YEARS = d.years;
     d.countries.forEach(function(c){ COUNTRIES_BY_ISO[c.iso3] = c; });
@@ -1048,11 +1046,13 @@ function initAtlas(){
   var shareOpen = false;
   var copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // "Carbon Atlas — Germany, France in 2024", or just the year when no
+  // country is selected.
   function shareText(){
-    return "Carbon Atlas — " + highlighted
+    var names = highlighted
       .filter(Boolean)
-      .map(function(iso){ return COUNTRIES_BY_ISO[iso].name; })
-      .join(", ") + " in " + YEARS[currentYearIdx];
+      .map(function(iso){ return COUNTRIES_BY_ISO[iso].name; });
+    return "Carbon Atlas — " + (names.length ? names.join(", ") + " in " : "") + YEARS[currentYearIdx];
   }
 
   function shareHref(target: string, link: string){
@@ -1736,7 +1736,7 @@ function initAtlas(){
     population: { edges: [1e6, 1e7, 5e7, 1e8, 1e9], labels: ["Under 1M", "1M–10M", "10M–50M", "50M–100M", "100M–1B", "1B+"] }
   };
 
-  // Change since 1990: percent for amounts, percentage points for metrics
+  // Change since the first year: percent for amounts, percentage points for metrics
   // that are already shares (a percent of a percent would mislead).
   var PCT_CHANGE: ChangeSpec = { mode: "pct", edges: [-50, -20, -5, 5, 50, 100],
     labels: ["Down 50%+", "Down 20–50%", "Down 5–20%", "Within ±5%", "Up 5–50%", "Up 50–100%", "Doubled or more"] };
@@ -1823,7 +1823,6 @@ function initAtlas(){
       .concat(rampPick(high, spec.labels.length - mid - 1));
   }
 
-  // Plotly draws bands as a stepped colour scale over band indices.
   function mapCells(){
     return MAP_COUNTRIES.map(function(c){ return mapCell(c.iso3); });
   }
@@ -2099,6 +2098,9 @@ function initAtlas(){
         style: { fontFamily: t.fontFamily }
       },
       title: { text: undefined },
+      // Each container is role="img" with its own summary, so Highcharts'
+      // accessibility module is not needed (and would only add weight).
+      accessibility: { enabled: false },
       credits: { enabled: false },
       legend: { enabled: false },
       mapNavigation: {
@@ -2183,6 +2185,7 @@ function initAtlas(){
       } as Highcharts.SeriesMapOptions]
     });
 
+    hideChartInternals(mapChart);
     Highcharts.addEvent(mapChart, "render", function(){
       if (mapChart) restyleGlobe();
     });
@@ -2323,74 +2326,202 @@ function initAtlas(){
   }
 
   // ---------- Scatter ----------
+  // Bubble area is proportional to population. Highcharts sizes a bubble from
+  // zMin to zMax, so with zMin 0 and minSize 0 its diameter is
+  // sqrt(z / zMax) * BUBBLE_MAX: a pure area encoding. The readable floor is
+  // applied to z itself; minSize would instead add a fixed offset to every
+  // bubble and break the area reading.
+  var BUBBLE_MAX = 33;
+  var BUBBLE_FLOOR = { context: 3, highlighted: 6 };
+  let bubbleChart: Highcharts.Chart | null = null;
+
+  function bubbleZ(population: number | null, floorPx: number){
+    return Math.max(population || 0, maxPopulation * Math.pow(floorPx / BUBBLE_MAX, 2));
+  }
+
+  // The drawn radius, as Highcharts computes it, so a name can sit just
+  // above its own bubble instead of across it.
+  function bubbleRadius(z: number){
+    return Math.ceil(Math.sqrt(z / maxPopulation) * BUBBLE_MAX) / 2;
+  }
+
+  // Axis ticks in short form: 1.5B, 500M, 15k. "B" rather than the SI "G",
+  // and one symbol per value, so a population axis never reads "1,500M".
+  function compactNumber(value: number){
+    var abs = Math.abs(value);
+    var steps: [number, string][] = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "k"]];
+    for (const [size, symbol] of steps){
+      if (abs >= size) return parseFloat((value / size).toFixed(2)) + symbol;
+    }
+    return String(parseFloat(value.toFixed(2)));
+  }
+
+  function compactAxisLabel(this: Highcharts.AxisLabelsFormatterContextObject){
+    return compactNumber(Number(this.value));
+  }
+
   function scatterFrameData(){
-    const contextIso: string[] = [], contextX: number[] = [], contextY: number[] = [], contextSize: number[] = [], contextText: string[] = [];
-    const seriesData: Bubble[][] = [[],[],[]]; // per highlighted slot: {iso,x,y,size,text}
+    const context: Bubble[] = [];
+    const slots: Bubble[][] = [[],[],[]];
 
     COUNTRIES_SORTED.forEach(function(c){
       var x = valueAt(c.iso3, scatterXMetric, currentYearIdx);
       var y = valueAt(c.iso3, scatterYMetric, currentYearIdx);
-      var pop = valueAt(c.iso3, "population", currentYearIdx);
+      var pop = valueAt(c.iso3, "population", currentYearIdx) ?? null;
       if (x === null || y === null || x === undefined || y === undefined) return;
       if (x <= 0 && axisType(scatterXMetric) === "log") return;
       if (y <= 0 && axisType(scatterYMetric) === "log") return;
       var slot = highlighted.indexOf(c.iso3);
-      var size = pop || (maxPopulation * 0.002);
-      if (slot === -1){
-        contextIso.push(c.iso3); contextX.push(x); contextY.push(y); contextSize.push(size); contextText.push(c.name);
-      } else {
-        seriesData[slot].push({x:x,y:y,size:size,text:c.name});
-      }
+      var floor = slot === -1 ? BUBBLE_FLOOR.context : BUBBLE_FLOOR.highlighted;
+      var point: Bubble = { id: c.iso3, name: c.name, x: x, y: y, z: bubbleZ(pop, floor), custom: { population: pop } };
+      if (slot === -1){ context.push(point); return; }
+      point.dataLabels = { y: -(bubbleRadius(point.z) + 8) };
+      slots[slot].push(point);
     });
-    return { contextX:contextX, contextY:contextY, contextSize:contextSize, contextText:contextText, seriesData:seriesData };
+    // Smallest last, so a populous country never buries its neighbours.
+    context.sort(function(a, b){ return b.z - a.z; });
+    return { context: context, slots: slots };
   }
 
-  function bubbleSizeref(){
-    return 2.0 * maxPopulation / Math.pow(46, 2);
+  function prefersMotion(){
+    return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  function renderScatter(){
+  function chartTooltip(t: ReturnType<typeof theme>): Highcharts.TooltipOptions {
+    return {
+      backgroundColor: t.surface,
+      borderColor: t.border,
+      style: { color: t.text, fontSize: "12px" },
+      headerFormat: ""
+    };
+  }
+
+  function scatterAxis(metric: string, t: ReturnType<typeof theme>){
+    return {
+      type: (axisType(metric) === "log" ? "logarithmic" : "linear") as Highcharts.AxisTypeValue,
+      title: { text: metricLabel(metric), style: { color: t.textSecondary, fontSize: "12px" } },
+      labels: { style: { color: t.textSecondary, fontSize: "12px" }, formatter: compactAxisLabel },
+      gridLineColor: t.grid,
+      gridLineWidth: 1,
+      lineColor: t.axis,
+      lineWidth: 1,
+      tickWidth: 0,
+      // Fit the data and the bubbles' own padding, not the next round tick:
+      // a share axis should not open a band below zero.
+      startOnTick: false,
+      endOnTick: false
+    };
+  }
+
+  function scatterOptions(): Highcharts.Options {
     var t = theme();
     var f = scatterFrameData();
-    var xMeta = DATA.metricMeta[scatterXMetric], yMeta = DATA.metricMeta[scatterYMetric];
+    var colors = SERIES_COLORS_LIVE();
 
-    var traces: Data[] = [{
-      type: "scattergl", mode: "markers", name: "Other countries",
-      x: f.contextX, y: f.contextY, text: f.contextText,
-      marker: { size: f.contextSize, sizemode:"area", sizeref: bubbleSizeref(), sizemin:3,
-                color: t.context, opacity:0.55, line:{width:0} },
-      hovertemplate: "%{text}<br>" + xMeta.label + ": %{x}<br>" + yMeta.label + ": %{y}<extra></extra>",
-      showlegend:false
+    var series: Highcharts.SeriesBubbleOptions[] = [{
+      type: "bubble", id: "context", name: "Other countries", data: f.context,
+      color: t.context,
+      marker: { fillColor: t.context, fillOpacity: 0.55, lineWidth: 0 }
     }];
-
     [0,1,2].forEach(function(slot){
       var iso = highlighted[slot];
-      if (!iso) return;
-      var rows = f.seriesData[slot];
-      if (!rows.length) return;
-      traces.push({
-        type:"scattergl", mode:"text+markers", name: COUNTRIES_BY_ISO[iso].name,
-        x: rows.map(function(r){return r.x;}), y: rows.map(function(r){return r.y;}),
-        text: rows.map(function(r){return r.text;}), textposition:"top center",
-        textfont: { color: t.text, size: 11, family: t.fontFamily },
-        marker: { size: rows.map(function(r){return r.size;}), sizemode:"area", sizeref: bubbleSizeref(), sizemin:6,
-                  color: SERIES_COLORS_LIVE()[slot], line:{ color:t.surface, width:1.5 } },
-        hovertemplate: "<b>%{text}</b><br>" + xMeta.label + ": %{x}<br>" + yMeta.label + ": %{y}<extra></extra>",
-        showlegend:false
+      if (!iso || !f.slots[slot].length) return;
+      series.push({
+        type: "bubble", id: "slot" + slot, name: COUNTRIES_BY_ISO[iso].name, data: f.slots[slot],
+        color: colors[slot],
+        marker: { fillColor: colors[slot], fillOpacity: 1, lineColor: t.surface, lineWidth: 1.5 },
+        dataLabels: {
+          enabled: true,
+          format: "{point.name}",
+          crop: false,
+          overflow: "allow",
+          style: { color: t.text, fontSize: "11px", fontWeight: "500", textOutline: "2px " + t.surface }
+        }
       });
     });
 
-    var layout: Partial<Layout> = {
-      paper_bgcolor: t.surface, plot_bgcolor: t.surface,
-      font: { color: t.textSecondary, family: t.fontFamily, size:12 },
-      margin: { l:64, r:20, t:10, b:52 },
-      xaxis: { title:{text:metricLabel(scatterXMetric)}, type:axisType(scatterXMetric),
-                gridcolor:t.grid, zerolinecolor:t.axis, linecolor:t.axis, tickfont:{color:t.textSecondary} },
-      yaxis: { title:{text:metricLabel(scatterYMetric)}, type:axisType(scatterYMetric),
-                gridcolor:t.grid, zerolinecolor:t.axis, linecolor:t.axis, tickfont:{color:t.textSecondary} }
+    return {
+      chart: { type: "bubble", backgroundColor: t.surface, style: { fontFamily: t.fontFamily }, spacing: [10, 16, 10, 4] },
+      title: { text: undefined },
+      // Each container is role="img" with its own summary, so Highcharts'
+      // accessibility module is not needed (and would only add weight).
+      accessibility: { enabled: false },
+      credits: { enabled: false },
+      legend: { enabled: false },
+      tooltip: Object.assign(chartTooltip(t), {
+        pointFormatter: function(this: Highcharts.Point){
+          var pop = (this.options as Partial<Bubble>).custom?.population;
+          var showPop = scatterXMetric !== "population" && scatterYMetric !== "population";
+          return "<b>" + this.name + "</b><br>" +
+            DATA.metricMeta[scatterXMetric].label + ": " + fmtValue(this.x, scatterXMetric) + "<br>" +
+            DATA.metricMeta[scatterYMetric].label + ": " + fmtValue(this.y, scatterYMetric) +
+            (showPop ? "<br>Population: " + fmtValue(pop, "population") : "");
+        }
+      }),
+      plotOptions: {
+        bubble: {
+          sizeBy: "area", zMin: 0, zMax: maxPopulation, minSize: 0, maxSize: BUBBLE_MAX,
+          animation: false,
+          states: { inactive: { enabled: false } }
+        }
+      },
+      xAxis: scatterAxis(scatterXMetric, t),
+      yAxis: scatterAxis(scatterYMetric, t),
+      series: series
     };
+  }
 
-    return Plotly.react("scatterChart", traces, layout, {displayModeBar:false, responsive:true});
+  // Built once, then updated in place: points are keyed by ISO code, so
+  // during playback each bubble glides to its next year instead of jumping.
+  function renderScatter(){
+    var options = scatterOptions();
+    if (!bubbleChart){
+      bubbleChart = Highcharts.chart("scatterChart", options);
+      hideChartInternals(bubbleChart);
+    }
+    else bubbleChart.update(options, true, true, prefersMotion() ? { duration: 350 } : false);
+    syncScatterLabel();
+    return Promise.resolve();
+  }
+
+  // The chart's text alternative: what is plotted, and where each selected
+  // country sits, since that is what the picture is read for.
+  function syncScatterLabel(){
+    var year = YEARS[currentYearIdx];
+    var axis = function(metric: string){
+      var meta = DATA.metricMeta[metric];
+      return meta.label + " (" + meta.unit + (axisType(metric) === "log" ? ", log scale" : "") + ")";
+    };
+    var plotted = scatterFrameData().slots;
+    var metrics = [scatterXMetric, scatterYMetric, "population"].filter(function(m, i, all){ return all.indexOf(m) === i; });
+    var countries = highlighted.map(function(iso, slot){
+      if (!iso) return "";
+      var name = COUNTRIES_BY_ISO[iso].name;
+      if (!plotted[slot].length) return name + " is not plotted: no " + year + " value for one of the axes.";
+      return name + ": " + metrics.map(function(m){
+        return DATA.metricMeta[m].label + " " + spokenValue(valueAt(iso, m, currentYearIdx), m);
+      }).join(", ") + ".";
+    }).filter(Boolean);
+    element("scatterChart").setAttribute("aria-label",
+      ("Bubble chart for " + year + ": " + axis(scatterYMetric) + " against " + axis(scatterXMetric) +
+      ". One bubble per country, its area showing population. " + countries.join(" ")).trim());
+  }
+
+  // Values as a screen reader should say them: population in millions and
+  // billions rather than ten spoken digits.
+  function spokenValue(v: number | null | undefined, metric: string){
+    if (!hasNumber(v)) return "no data";
+    if (metric === "population"){
+      if (v >= 1e9) return parseFloat((v / 1e9).toFixed(2)) + " billion";
+      if (v >= 1e6) return parseFloat((v / 1e6).toFixed(1)) + " million";
+    }
+    return fmtValue(v, metric);
+  }
+
+  // Highcharts' SVG is a picture of the numbers the container's label already
+  // states; without this, a virtual cursor walks through bare tick labels.
+  function hideChartInternals(chart: Highcharts.Chart){
+    chart.container.setAttribute("aria-hidden", "true");
   }
 
   function SERIES_COLORS_LIVE(){
@@ -2404,15 +2535,28 @@ function initAtlas(){
   // ---------- Small multiples ----------
   // Row one: emissions. Row two: the economy, people, and energy context behind them.
   var SM_METRICS = ["co2_per_capita","co2","share_global_co2","gdp_per_capita","population","renewables_share_energy"];
+  const trendCharts: Record<string, Highcharts.Chart> = {};
+
+  // A chart outlives its container in Highcharts' registry, so charts are
+  // destroyed before the grid that holds them is rewritten.
+  function destroyTrendCharts(){
+    Object.keys(trendCharts).forEach(function(metric){
+      trendCharts[metric].destroy();
+      delete trendCharts[metric];
+    });
+  }
 
   function renderSmallMultiples(){
     var grid = element("smGrid");
     var anyHighlighted = highlighted.some(function(i){ return !!i; });
     if (!anyHighlighted){
+      destroyTrendCharts();
+      grid.dataset.built = "";
       grid.innerHTML = '<p class="empty-note">Pick at least one country above to see its trends.</p>';
       return;
     }
     if (grid.children.length !== SM_METRICS.length || grid.dataset.built !== "1"){
+      destroyTrendCharts();
       grid.innerHTML = "";
       SM_METRICS.forEach(function(metric){
         var cell = document.createElement("div");
@@ -2432,58 +2576,135 @@ function initAtlas(){
       });
       grid.dataset.built = "1";
     }
-    return Promise.all(SM_METRICS.map(renderSmallMultiple));
+    SM_METRICS.forEach(renderSmallMultiple);
+    return Promise.resolve();
+  }
+
+  function yearPlotLine(): Highcharts.XAxisPlotLinesOptions {
+    return { id: "year", value: YEARS[currentYearIdx], color: getVar("--text-muted"), width: 1, dashStyle: "Dot", zIndex: 3 };
   }
 
   function renderSmallMultiple(metric: string){
     var t = theme();
-    var traces: TrendTrace[] = [];
+    var colors = SERIES_COLORS_LIVE();
+    var lines: TrendLine[] = [];
     var missingSlots: number[] = [];
     [0,1,2].forEach(function(slot){
       var iso = highlighted[slot];
       if (!iso) return;
       var series = seriesAt(iso, metric);
-      const xs: number[] = [], ys: number[] = [];
-      if (series) series.forEach(function(v,i){ if (v!==null && v!==undefined){ xs.push(YEARS[i]); ys.push(v); } });
-      if (!xs.length){ missingSlots.push(slot); return; }
-      traces.push({
-        type:"scatter", mode:"lines", name: COUNTRIES_BY_ISO[iso].name,
-        x: xs, y: ys,
-        line: { color: SERIES_COLORS_LIVE()[slot], width:2, shape:"spline", smoothing:0.3 },
-        hovertemplate: "<b>"+COUNTRIES_BY_ISO[iso].name+"</b><br>%{x}: %{y" + (metric === "population" ? ":,.0f" : "") + "}<extra></extra>",
-        showlegend:false
-      });
+      const data: [number, number][] = [];
+      // Missing years are dropped, so a line bridges a gap rather than breaking.
+      if (series) series.forEach(function(v,i){ if (v!==null && v!==undefined) data.push([YEARS[i], v]); });
+      if (!data.length){ missingSlots.push(slot); return; }
+      lines.push({ name: COUNTRIES_BY_ISO[iso].name, color: colors[slot], data: data });
     });
 
-    var annotations: Partial<Annotations>[] = traces.map(function(tr){
-      var lastX = tr.x[tr.x.length-1], lastY = tr.y[tr.y.length-1];
-      return { x:lastX, y:lastY, text:tr.name, xanchor:"left", showarrow:false,
-                font:{color:tr.line.color, size:10, family:theme().fontFamily}, xshift:6 };
+    syncTrendGaps(metric, missingSlots, lines.length === 0);
+
+    var el = document.getElementById("sm-" + metric);
+    if (!el) return;
+    if (trendCharts[metric]) trendCharts[metric].destroy();
+
+    var labelFont = "10px " + t.fontFamily;
+    var axisLabels = { style: { color: t.textSecondary, fontSize: "10px" } };
+    // Wide enough for the longest end label, so "United States" is never cut.
+    var marginRight = Math.max(44, Math.ceil(Math.max(0, ...lines.map(function(line){
+      return textWidth(line.name, labelFont);
+    }))) + 12);
+    var chart = Highcharts.chart(el, {
+      chart: {
+        type: "spline", backgroundColor: t.surface, animation: false,
+        style: { fontFamily: t.fontFamily },
+        marginRight: marginRight, spacing: [6, 0, 2, 0]
+      },
+      title: { text: undefined },
+      // Each container is role="img" with its own summary, so Highcharts'
+      // accessibility module is not needed (and would only add weight).
+      accessibility: { enabled: false },
+      credits: { enabled: false },
+      legend: { enabled: false },
+      tooltip: Object.assign(chartTooltip(t), {
+        pointFormatter: function(this: Highcharts.Point){
+          return "<b>" + this.series.name + "</b><br>" + this.x + ": " + fmtValue(this.y, metric);
+        }
+      }),
+      xAxis: {
+        tickPositions: [YEARS[0], Math.round((YEARS[0] + YEARS[YEARS.length - 1]) / 2), YEARS[YEARS.length - 1]],
+        gridLineWidth: 0, lineColor: t.axis, tickWidth: 0, labels: axisLabels,
+        plotLines: [yearPlotLine()]
+      },
+      yAxis: {
+        title: { text: undefined }, gridLineColor: t.grid, lineWidth: 0,
+        labels: Object.assign({ formatter: compactAxisLabel }, axisLabels)
+      },
+      plotOptions: {
+        series: {
+          animation: false,
+          lineWidth: 2,
+          marker: { enabled: false, states: { hover: { radius: 3 } } },
+          states: { inactive: { enabled: false }, hover: { lineWidthPlus: 0 } },
+          // Only each line's last point turns its label on.
+          dataLabels: {
+            enabled: false, format: "{series.name}",
+            align: "left", verticalAlign: "middle", x: 6,
+            crop: false, overflow: "allow",
+            // separateEndLabels spaces them; Highcharts would hide one instead.
+            allowOverlap: true,
+            style: { fontSize: "10px", fontWeight: "normal", textOutline: "none" }
+          }
+        }
+      },
+      series: lines.map(function(line): Highcharts.SeriesSplineOptions {
+        var last = line.data[line.data.length - 1];
+        return {
+          type: "spline", name: line.name, color: line.color,
+          data: [...line.data.slice(0, -1), { x: last[0], y: last[1], dataLabels: { enabled: true, color: line.color } }]
+        };
+      })
     });
-    separateEndLabels(annotations, traces, metric);
+    trendCharts[metric] = chart;
+    hideChartInternals(chart);
+    syncTrendLabel(metric);
+    separateEndLabels(chart);
+  }
 
-    var currentYear = YEARS[currentYearIdx];
-    var shapes: Partial<Shape>[] = [{ type:"line", x0:currentYear, x1:currentYear, y0:0, y1:1, yref:"paper",
-                    line:{ color:t.textMuted, width:1, dash:"dot" } }];
+  let measureContext: CanvasRenderingContext2D | null = null;
+  function textWidth(text: string, font: string){
+    measureContext = measureContext || document.createElement("canvas").getContext("2d");
+    if (!measureContext) return text.length * 6;
+    measureContext.font = font;
+    return measureContext.measureText(text).width;
+  }
 
-    var layout: Partial<Layout> = {
-      paper_bgcolor: t.surface, plot_bgcolor: t.surface,
-      font: { color: t.textSecondary, family: t.fontFamily, size:10 },
-      margin: { l:34, r:44, t:6, b:22 },
-      xaxis: { gridcolor:"transparent", linecolor:t.axis, tickfont:{size:10}, tickvals:[YEARS[0], Math.round((YEARS[0] + YEARS[YEARS.length - 1]) / 2), YEARS[YEARS.length - 1]] },
-      // "B" reads 1.4B for population where SI notation would print 1.4G.
-      yaxis: { gridcolor:t.grid, zerolinecolor:t.axis, linecolor:"transparent", tickfont:{size:10}, exponentformat:"B" },
-      shapes: shapes,
-      annotations: annotations,
-      showlegend:false
-    };
+  // A trend chart's text alternative: each country's first and last observed
+  // values, then the figures at the marked year, and who has no data at all.
+  function trendSummary(metric: string){
+    var meta = DATA.metricMeta[metric];
+    var year = YEARS[currentYearIdx];
+    var spans: string[] = [], atYear: string[] = [], missing: string[] = [];
+    highlighted.forEach(function(iso){
+      if (!iso) return;
+      var name = COUNTRIES_BY_ISO[iso].name;
+      var series = seriesAt(iso, metric) || [];
+      var first = series.findIndex(hasNumber);
+      var last = series.findLastIndex(hasNumber);
+      if (first === -1){ missing.push(name); return; }
+      spans.push(name + " " + spokenValue(series[first], metric) + " in " + YEARS[first] +
+        " to " + spokenValue(series[last], metric) + " in " + YEARS[last]);
+      atYear.push(name + " " + spokenValue(series[currentYearIdx], metric));
+    });
+    var text = meta.label + " (" + meta.unit + "), " + YEARS[0] + " to " + YEARS[YEARS.length - 1] + ".";
+    if (spans.length) text += " " + spans.join("; ") + ". In " + year + ", the marked year: " + atYear.join(", ") + ".";
+    if (missing.length) text += " No data for " + missing.join(", ") + ".";
+    return text;
+  }
 
-    syncTrendGaps(metric, missingSlots, traces.length === 0);
-
-    var elId = "sm-" + metric;
-    if (document.getElementById(elId)){
-      return Plotly.react(elId, traces, layout, {displayModeBar:false, responsive:true});
-    }
+  function syncTrendLabel(metric: string){
+    var el = document.getElementById("sm-" + metric);
+    if (!el) return;
+    el.setAttribute("role", "img");
+    el.setAttribute("aria-label", trendSummary(metric));
   }
 
   // A selected country with no observations for a metric draws no line. Say
@@ -2516,19 +2737,17 @@ function initAtlas(){
 
   // Countries that end on similar values (China and India on population) would
   // print their end labels on top of each other. Push labels apart vertically,
-  // keeping each as close to its line's end as the minimum gap allows.
-  function separateEndLabels(annotations: Partial<Annotations>[], traces: TrendTrace[], metric: string){
-    if (annotations.length < 2) return;
-    var el = document.getElementById("sm-" + metric);
-    var plotHeight = Math.max(80, (el ? el.clientHeight : 230) - 28);
-    var allY = traces.reduce(function(acc: number[], tr){ return acc.concat(tr.y); }, []);
-    var min = Math.min(...allY), max = Math.max(...allY);
-    var span = max - min || 1;
+  // keeping each as close to its line's end as the minimum gap allows. Works
+  // in drawn pixels, measured up from the plot's floor.
+  function separateEndLabels(chart: Highcharts.Chart){
+    var plotHeight = chart.plotHeight;
     var MIN_GAP = 13;
-    var labels = annotations.map(function(a){
-      var px = ((a.y as number) - min) / span * plotHeight;
-      return { a: a, px: px, placed: px };
-    }).sort(function(p, q){ return p.px - q.px; });
+    var labels = chart.series.map(function(s){
+      var last = s.points[s.points.length - 1];
+      var px = plotHeight - (last && last.plotY !== undefined ? last.plotY : 0);
+      return { point: last, px: px, placed: px };
+    }).filter(function(l){ return !!l.point; }).sort(function(p, q){ return p.px - q.px; });
+    if (labels.length < 2) return;
     for (var i = 1; i < labels.length; i++){
       labels[i].placed = Math.max(labels[i].placed, labels[i-1].placed + MIN_GAP);
     }
@@ -2540,20 +2759,23 @@ function initAtlas(){
         labels[j].placed = Math.min(labels[j].placed, labels[j+1].placed - MIN_GAP);
       }
     }
-    labels.forEach(function(l){ l.a.yshift = Math.round(l.placed - l.px); });
+    var moved = false;
+    labels.forEach(function(l){
+      var shift = Math.round(l.placed - l.px);
+      if (!shift) return;
+      // SVG y grows downward, so lifting a label is a negative offset. The
+      // point's label options are replaced, not merged, so restate them all.
+      l.point.update({ dataLabels: { enabled: true, color: l.point.series.color as string, y: -shift } }, false);
+      moved = true;
+    });
+    if (moved) chart.redraw(false);
   }
 
   function updateSmallMultipleMarkers(){
-    var currentYear = YEARS[currentYearIdx];
-    SM_METRICS.forEach(function(metric){
-      var elId = "sm-" + metric;
-      var el = document.getElementById(elId) as Partial<PlotlyHTMLElement> | null;
-      if (!el || !el.data) return;
-      Plotly.relayout(elId, {
-        shapes: (el.layout?.shapes || []).map(shape => ({
-          ...shape, x0: currentYear, x1: currentYear
-        }))
-      });
+    var line = yearPlotLine();
+    Object.keys(trendCharts).forEach(function(metric){
+      trendCharts[metric].xAxis[0].update({ plotLines: [line] }, true);
+      syncTrendLabel(metric);
     });
   }
 
