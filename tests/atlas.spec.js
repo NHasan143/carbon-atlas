@@ -505,7 +505,17 @@ async function probeAudio(page) {
     window.__sound = { ctxs: [], gains: [], loops: [] };
     window.AudioContext = class extends Real {
       constructor(...args) { super(...args); window.__sound.ctxs.push(this); }
-      createGain() { const g = super.createGain(); window.__sound.gains.push(g); return g; }
+      // Fades are scheduled on the audio clock, so record what was scheduled as
+      // well as reading the live value: the schedule is the code's intent, and
+      // holds even on a machine whose audio clock never moves.
+      createGain() {
+        const g = super.createGain();
+        const ramp = g.gain.exponentialRampToValueAtTime.bind(g.gain);
+        g.__ramps = [];
+        g.gain.exponentialRampToValueAtTime = (value, time) => { g.__ramps.push({ value, time }); return ramp(value, time); };
+        window.__sound.gains.push(g);
+        return g;
+      }
       createBufferSource() {
         const s = super.createBufferSource();
         window.__sound.loops.push(s);
@@ -524,7 +534,9 @@ async function probeAudio(page) {
     const loop = s.loops[s.loops.length - 1];
     return {
       state: ctx ? ctx.state : null,
+      clock: ctx ? ctx.currentTime : null,
       gain: gain ? Number(gain.gain.value.toFixed(3)) : null,
+      ramp: gain && gain.__ramps.length ? { ...gain.__ramps[gain.__ramps.length - 1] } : null,
       looping: loop ? loop.loop : null,
       seconds: loop && loop.buffer ? Math.round(loop.buffer.duration) : null,
       pressed: document.querySelector('[data-sound-toggle]').getAttribute('aria-pressed'),
@@ -551,19 +563,41 @@ test('ambient sound stays silent until asked for, and remembers the answer', asy
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(async () => (await read()).gain, { timeout: 4000 }).toBeGreaterThan(0.1);
-  const playing = await read();
+  // The fade-in is scheduled up to an audible level, and no further: low
+  // enough to sit under a reading session.
+  await expect.poll(async () => (await read()).ramp?.value, { timeout: 4000 }).toBeGreaterThan(0.1);
+  let playing = await read();
+  expect(playing.ramp.value).toBeLessThanOrEqual(0.15);
   expect(playing.state).toBe('running');
   // Looping happens in the buffer, which is the only way it happens without a gap.
   expect(playing.looping).toBe(true);
-  // Low enough to sit under a reading session.
-  expect(playing.gain).toBeLessThanOrEqual(0.15);
+
+  // Where the audio clock runs, the level must actually arrive. A CI runner
+  // with no sound device can report "running" yet never advance the clock, so
+  // the scheduled fade above is all that can be checked there; say so in the
+  // report rather than pass silently.
+  const fadeEnd = playing.ramp.time;
+  const deadline = Date.now() + 4000;
+  while (playing.clock < fadeEnd && Date.now() < deadline) {
+    await page.waitForTimeout(100);
+    playing = await read();
+  }
+  if (playing.clock >= fadeEnd) {
+    expect(playing.gain).toBeGreaterThan(0.1);
+    expect(playing.gain).toBeLessThanOrEqual(0.15);
+  } else {
+    const note = `audio clock stalled at ${playing.clock}s (fade ends at ${fadeEnd}s); checked the scheduled fade only`;
+    test.info().annotations.push({ type: 'audio-clock', description: note });
+    console.warn(`[ambient sound] ${note}`);
+  }
   expect(downloads.count).toBe(1);
   expect(await page.evaluate(() => localStorage.getItem('carbon-atlas:ambient'))).toBe('on');
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await read()).state, { timeout: 4000 }).toBe('suspended');
+  // Faded to silence before the context is put to sleep, not cut off.
+  expect((await read()).ramp.value).toBeLessThan(0.001);
   expect((await read()).gain).toBe(0);
   expect(await page.evaluate(() => localStorage.getItem('carbon-atlas:ambient'))).toBe('off');
 
