@@ -11,7 +11,5 @@ export default defineConfig({
   integrations: [react()],
   vite: {
     plugins: [tailwindcss()],
-    // Plotly's UMD distribution must be converted for the browser's ESM loader.
-    optimizeDeps: { include: ['plotly.js-dist-min'] },
   },
 });

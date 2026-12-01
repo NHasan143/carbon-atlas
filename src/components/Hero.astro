@@ -1,5 +1,6 @@
 ---
 import GraduationCap from 'lucide-astro/GraduationCap';
+import { COUNTRY_COUNT, YEAR_COUNT, YEAR_RANGE } from '../data/range';
 import HandCoins from 'lucide-astro/HandCoins';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -26,10 +27,10 @@ const rotatingWords = ['mapped.', 'measured.', 'compared.', 'decoded.'];
       </h1>
 
       <p class="mt-8 max-w-[580px] text-[clamp(16px,1.5vw,20px)] leading-relaxed text-[#e1e8ed] sm:mt-10">
-        Follow emissions, energy, prosperity, and population across 217 countries and 35 years of global change.
+        Follow emissions, energy, prosperity, and population across {COUNTRY_COUNT} countries and {YEAR_COUNT} years of global change.
       </p>
       <p class="mt-4 font-mono text-[11px] font-semibold tracking-[0.12em] text-[#9ec5f4] uppercase">
-        1990–2024 · Six connected metrics
+        {YEAR_RANGE} · Six connected metrics
       </p>
     </div>
 

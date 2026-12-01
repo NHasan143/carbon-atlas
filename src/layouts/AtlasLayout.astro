@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import { COUNTRY_COUNT, YEAR_START, YEAR_END, YEAR_RANGE } from '../data/range';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
@@ -21,16 +22,18 @@ interface Props {
 
 const {
   title = 'Carbon Atlas — The planet, mapped.',
-  description = 'Compare CO₂ emissions, renewables, GDP and population across 217 countries from 1990 to 2024, with an interactive map, bubble chart and trends.',
+  description = `Compare CO₂ emissions, renewables, GDP and population across ${COUNTRY_COUNT} countries from ${YEAR_START} to ${YEAR_END}, with an interactive map, bubble chart and trends.`,
   socialDescription: socialDescriptionProp,
   schemaType = 'WebApplication',
 } = Astro.props;
 
 const siteName = 'Carbon Atlas';
-const socialDescription = socialDescriptionProp ?? 'Compare any three countries across CO₂ emissions, renewable energy, GDP and population, 1990–2024. Built on open data from Our World in Data and the World Bank.';
+const socialDescription = socialDescriptionProp ?? `Compare any three countries across CO₂ emissions, renewable energy, GDP and population, ${YEAR_RANGE}. Built on open data from Our World in Data and the World Bank.`;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const ogImage = new URL(`${base}/og-image.jpg`, Astro.site).href;
+// A transcription of the words baked into og-image.jpg, so it follows the
+// image, not the dataset: regenerate the image after a range change, then this.
 const ogImageAlt = 'Carbon Atlas: "The planet, mapped." beside a dew-covered sprout on black, with the line "CO₂, energy, GDP and population across 217 countries, 1990–2024."';
 
 const author = { '@type': 'Person', name: 'Naymul Hasan', url: 'https://github.com/NHasan143' };
@@ -59,7 +62,7 @@ const structuredData = schemaType === 'Article'
       browserRequirements: 'Requires JavaScript',
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       author,
-      temporalCoverage: '1990/2024',
+      temporalCoverage: `${YEAR_START}/${YEAR_END}`,
       isBasedOn: [
         'https://github.com/owid/co2-data',
         'https://github.com/owid/energy-data',

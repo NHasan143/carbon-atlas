@@ -52,7 +52,7 @@ Open **http://localhost:4321** (or the address printed in the terminal). Astro a
 
 In VS Code, open the project folder and run these commands in **Terminal → New Terminal**. A Python virtual environment is not required for the frontend. The old `python -m http.server 8000` command does not run the Astro source project.
 
-Plotly, IBM Plex fonts, the dataset, and map geometry are all served from your app after installation; the dashboard no longer depends on a third-party CDN at runtime. If the chart library or dataset fails to load, the page displays an error and a reload link. Controls become available after initial chart rendering succeeds.
+Highcharts, IBM Plex fonts, the dataset, and map geometry are all served from your app after installation; the dashboard no longer depends on a third-party CDN at runtime. If the chart library or dataset fails to load, the page displays an error and a reload link. Controls become available after initial chart rendering succeeds.
 
 ### Commands
 
@@ -134,7 +134,7 @@ The pipeline reads the [OWID CO₂ dataset](https://github.com/owid/co2-data), t
 
 On macOS with the python.org installer, downloads fail certificate checks until you run **Install Certificates.command** from the Python folder in `/Applications`, or set `SSL_CERT_FILE=/etc/ssl/cert.pem`.
 
-The year range remains fixed at 1990–2024 unless you edit `YEAR_START` and `YEAR_END` in `build_dataset.py`. If you change the range or coverage, update the static year labels and coverage text in `src/components/AtlasDashboard.astro`, `src/components/AtlasControls.astro`, and this README as well.
+The year range is set by `YEAR_START` and `YEAR_END` in `build_dataset.py`. The site reads its range and country count from `public/dataset.json` at build time (`src/data/range.ts`), so after rebuilding the dataset, `npm run build` updates every label, the timeline ruler, and the page metadata with no source edits. A browser test fails if any printed range disagrees with the dataset. Two things do not follow automatically: the text baked into `public/og-image.jpg` (and its alt text in `AtlasLayout.astro`), and the figures quoted in this README.
 
 ### Processing steps
 
@@ -182,7 +182,6 @@ carbon-atlas/
 │   ├── components/       # Dashboard with its client script, plus shared UI
 │   ├── layouts/          # HTML document, metadata, and local fonts
 │   ├── pages/index.astro # Route composing the layout and dashboard
-│   ├── env.d.ts          # Types for the Plotly distribution package
 │   └── styles/global.css # Tailwind theme tokens and shared chart/table styles
 ├── public/
 │   ├── dataset.json     # Bundled country/year metric data
@@ -200,7 +199,7 @@ carbon-atlas/
 └── README.md
 ```
 
-The frontend uses **Astro 7.4.4**, **Tailwind CSS 4.3.3**, and **Plotly.js 2.35.2**. `AtlasDashboard.astro` owns the dashboard markup and a typed, bundled client script for data loading, chart rendering, and synchronized interactions. Astro generates static HTML and compiles the component's script to browser JavaScript without a React or Vue runtime. Tailwind uses its [official Vite integration for Astro](https://tailwindcss.com/docs/installation/framework-guides/astro). Plotly retains the existing version to preserve chart behavior and is bundled locally through npm.
+The frontend uses **Astro 7.4.4**, **Tailwind CSS 4.3.3**, and **Highcharts 13**. `AtlasDashboard.astro` owns the dashboard markup and a typed, bundled client script for data loading, chart rendering, and synchronized interactions. Astro generates static HTML and compiles the component's script to browser JavaScript without a React or Vue runtime. Tailwind uses its [official Vite integration for Astro](https://tailwindcss.com/docs/installation/framework-guides/astro). Every chart (the globe, the bubble chart, and the six trend charts) is drawn by the Highcharts Maps build, which carries the full Highcharts core, so the page ships a single chart library, bundled locally through npm. Highcharts is free for non-commercial use; check [its license](https://www.highcharts.com/license) before any commercial use.
 
 ## Static hosting
 

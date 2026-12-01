@@ -1,7 +1,18 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
 
 const data = JSON.parse(readFileSync(new URL('../public/dataset.json', import.meta.url), 'utf8'));
+// The range comes from the dataset, as it does on the page, so a dataset
+// rebuild over a different span needs no test edits.
+const FIRST = data.years[0];
+const LAST = data.years[data.years.length - 1];
+const MID = data.years[10];
+
+// Highcharts' UMD build registers itself as window._Highcharts, and each
+// chart's container carries its index in data-highcharts-chart.
+const markerYear = el => window._Highcharts.charts[Number(el.dataset.highchartsChart)]
+  .xAxis[0].options.plotLines.find(line => line.id === 'year').value;
 
 async function openAtlas(page) {
   await page.goto('/');
@@ -16,8 +27,9 @@ async function openAtlas(page) {
   await expect(page.getByRole('heading', { name: 'GDP, Emissions and Population' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The Trends Side by Side' })).toBeVisible();
   await expect(page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' })).toBeEnabled({ timeout: 30000 });
-  // Seven Plotly charts: the bubble chart and the six trends. The globe is Highcharts.
-  await expect(page.locator('.js-plotly-plot')).toHaveCount(7);
+  // One library draws everything: the bubble chart, the six trends and the globe.
+  await expect(page.locator('#scatterChart .highcharts-root, #smGrid .highcharts-root')).toHaveCount(7);
+  await expect(page.locator('#scatterChart .highcharts-bubble-series .highcharts-point').first()).toBeVisible();
   await expect(page.locator('#choroplethChart .highcharts-map-series path').first()).toBeVisible();
 }
 
@@ -55,26 +67,35 @@ test('renders locally and keeps Play, Pause, slider, table, map and trends synch
   });
   await openAtlas(page);
   await expect(page.locator('#compareTable tbody tr')).toHaveCount(3);
-  await expect(page.locator('#yearReadout')).toHaveText('2024');
+  await expect(page.locator('#yearReadout')).toHaveText(String(LAST));
   await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
-  await expect(page.locator('#yearReadout')).not.toHaveText('2024');
+  await expect(page.locator('#yearReadout')).not.toHaveText(String(LAST));
   await page.locator('#controlsPanel').getByRole('button', { name: 'Pause animation' }).click();
   const paused = await page.locator('#yearReadout').textContent();
   await page.waitForTimeout(850);
   await expect(page.locator('#yearReadout')).toHaveText(paused);
   await setYear(page, 10);
-  await expect(page.locator('[data-year-output]')).toHaveText(['2000', '2000', '2000', '2000', '2000']);
+  await expect(page.locator('[data-year-output]')).toHaveText(Array(5).fill(String(MID)));
   // The globe paints each country from the shared band ramp, so the rendered
   // fill is the band assertion: the six Level steps of the seq scale.
-  const usa2000 = data.metrics.co2_per_capita.USA[10];
+  const usaMid = data.metrics.co2_per_capita.USA[10];
   const LEVEL_FILLS = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#184f95', '#0d366b'];
-  const usaBand = [1, 2, 5, 10, 20].filter(edge => usa2000 >= edge).length;
+  const usaBand = [1, 2, 5, 10, 20].filter(edge => usaMid >= edge).length;
   await expect(page.locator('#choroplethChart .highcharts-name-united-states').first())
     .toHaveAttribute('fill', LEVEL_FILLS[usaBand]);
   // A globe hides half the world, so the figure is read from the panel beside
   // it rather than from a tooltip that may be on the far side.
-  await expect(page.locator('#choroFocus')).toContainText(usa2000.toFixed(2));
-  expect(await page.locator('#sm-co2').evaluate(el => el.layout.shapes[0].x0)).toBe(2000);
+  await expect(page.locator('#choroFocus')).toContainText(usaMid.toFixed(2));
+  for (const metric of ['co2', 'population']) {
+    expect(await page.locator(`#sm-${metric}`).evaluate(markerYear)).toBe(MID);
+    await expect(page.locator(`#sm-${metric} .highcharts-plot-line`)).toHaveCount(1);
+  }
+  // Every line keeps its end label, even where two lines end almost together
+  // (China and India on population): the labels are spaced, never dropped.
+  const endLabels = page.locator('#sm-population .highcharts-data-label');
+  await expect(endLabels).toHaveText(['United States', 'China', 'India']);
+  const [chinaBox, indiaBox] = [await endLabels.nth(1).boundingBox(), await endLabels.nth(2).boundingBox()];
+  expect(Math.abs(chinaBox.y - indiaBox.y)).toBeGreaterThanOrEqual(10);
   await expect(page.locator('#compareTable tbody tr').first()).toContainText(data.metrics.co2_per_capita.USA[10].toFixed(2));
   expect(errors).toEqual([]);
   expect(externalRequests).toEqual([]);
@@ -87,9 +108,17 @@ test('all map and scatter metrics work and country selection recovers from empty
     await expect(page.locator('#choroSub')).toContainText(data.metricMeta[metric].label);
     await page.selectOption('#scatterX', metric);
     await page.selectOption('#scatterY', metric);
-    await expect.poll(() => page.locator('#scatterChart').evaluate(el => el.layout.xaxis.title.text)).toContain(data.metricMeta[metric].label);
-    const expectedType = ['population', 'gdp_per_capita'].includes(metric) ? 'log' : 'linear';
-    expect(await page.locator('#scatterChart').evaluate(el => el.layout.xaxis.type)).toBe(expectedType);
+    const label = `${data.metricMeta[metric].label} (${data.metricMeta[metric].unit})`;
+    await expect(page.locator('#scatterChart .highcharts-xaxis .highcharts-axis-title')).toHaveText(label);
+    await expect(page.locator('#scatterChart .highcharts-yaxis .highcharts-axis-title')).toHaveText(label);
+    // GDP per capita and population span orders of magnitude, so they are
+    // drawn on log axes, and the chart's text alternative says so.
+    const scale = ['population', 'gdp_per_capita'].includes(metric) ? 'logarithmic' : 'linear';
+    expect(await page.locator('#scatterChart').evaluate(el =>
+      window._Highcharts.charts[Number(el.dataset.highchartsChart)].xAxis[0].options.type)).toBe(scale);
+    const { label: name, unit } = data.metricMeta[metric];
+    expect(await page.locator('#scatterChart').getAttribute('aria-label'))
+      .toContain(`against ${name} (${unit}${scale === 'logarithmic' ? ', log scale' : ''}).`);
   }
   await pickCountry(page, 0, 'bangl', 'BGD');
   await expect(page.locator('#cmp0')).toHaveValue('Bangladesh');
@@ -112,7 +141,7 @@ test('all map and scatter metrics work and country selection recovers from empty
   await pickCountry(page, 0, 'usa', 'USA');
   await expect(page.locator('#compareEmpty')).toBeHidden();
   await expect(page.locator('#compareTable tbody tr')).toHaveCount(1);
-  await expect(page.locator('#smGrid .js-plotly-plot')).toHaveCount(6);
+  await expect(page.locator('#smGrid .highcharts-root')).toHaveCount(6);
   await setYear(page, 0);
 });
 
@@ -157,12 +186,12 @@ test('country search filters by name, code and common alias, and is keyboard ope
 });
 
 test('a shared link restores every comparison choice and stays current as the view changes', async ({ page }) => {
-  await page.goto('/?countries=BGD,,URY&year=2000&mapMetric=co2&xMetric=population&yMetric=share_global_co2&rankMetric=population&rankBasis=abs&view=change#controlsPanel');
+  await page.goto(`/?countries=BGD,,URY&year=${MID}&mapMetric=co2&xMetric=population&yMetric=share_global_co2&rankMetric=population&rankBasis=abs&view=change#controlsPanel`);
   await expect(page.getByRole('button', { name: 'Share this view' })).toBeEnabled({ timeout: 30000 });
   await expect(page.locator('#cmp0')).toHaveValue('Bangladesh');
   await expect(page.locator('#cmp1')).toHaveValue('');
   await expect(page.locator('#cmp2')).toHaveValue('Uruguay');
-  await expect(page.locator('#yearReadout')).toHaveText('2000');
+  await expect(page.locator('#yearReadout')).toHaveText(String(MID));
   await expect(page.locator('#choroMetric')).toHaveValue('co2');
   await expect(page.locator('#scatterX')).toHaveValue('population');
   await expect(page.locator('#scatterY')).toHaveValue('share_global_co2');
@@ -177,7 +206,7 @@ test('a shared link restores every comparison choice and stays current as the vi
   await page.getByRole('radio', { name: 'Percent' }).check();
   const current = new URL(page.url());
   expect(current.searchParams.get('countries')).toBe('BGD,CHN,URY');
-  expect(current.searchParams.get('year')).toBe('2001');
+  expect(current.searchParams.get('year')).toBe(String(data.years[11]));
   expect(current.searchParams.get('xMetric')).toBe('gdp_per_capita');
   expect(current.searchParams.get('rankBasis')).toBe('pct');
   expect(current.searchParams.get('view')).toBe('change');
@@ -205,13 +234,55 @@ test('a shared link restores every comparison choice and stays current as the vi
   await page.reload();
   await expect(page.getByRole('button', { name: 'Share this view' })).toBeEnabled({ timeout: 30000 });
   await expect(page.locator('#cmp1')).toHaveValue('China');
-  await expect(page.locator('#yearReadout')).toHaveText('2001');
+  await expect(page.locator('#yearReadout')).toHaveText(String(data.years[11]));
   await expect(page.locator('#scatterX')).toHaveValue('gdp_per_capita');
   await expect(page.getByRole('radio', { name: 'Percent' })).toBeChecked();
   await expect(page.locator('#compareTable tbody tr')).toHaveCount(3);
 });
 
-test('rankings order both ends of a metric and the movers since 1990', async ({ page }) => {
+test('a hand-typed link with one, two or more than three countries still opens them', async ({ page }) => {
+  const slots = () => Promise.all([0, 1, 2].map(slot => page.locator(`#cmp${slot}`).inputValue()));
+  const open = async query => {
+    await page.goto(`/?${query}`);
+    await expect(page.locator('#playBtn')).toBeEnabled({ timeout: 30000 });
+  };
+
+  // One country: it takes slot 1, and the others stay empty, not the defaults.
+  await open('countries=DEU');
+  expect(await slots()).toEqual(['Germany', '', '']);
+  await expect(page.locator('#compareTable tbody tr')).toHaveCount(1);
+
+  // Two, typed loosely: case and stray spaces do not matter.
+  await open('countries=deu,%20fra');
+  expect(await slots()).toEqual(['Germany', 'France', '']);
+
+  // More than three: the first three are used.
+  await open('countries=DEU,FRA,GBR,ITA');
+  expect(await slots()).toEqual(['Germany', 'France', 'United Kingdom']);
+
+  // Unknown codes and repeats still leave their slot empty.
+  await open('countries=DEU,XXX,DEU');
+  expect(await slots()).toEqual(['Germany', '', '']);
+});
+
+test('share text reads cleanly with countries and with none', async ({ page }) => {
+  const shareText = async () => {
+    await page.getByRole('button', { name: 'Share this view' }).click();
+    const href = await page.locator('[data-share-target="x"]').getAttribute('href');
+    await page.keyboard.press('Escape');
+    return new URL(href).searchParams.get('text');
+  };
+  await page.goto('/?countries=DEU,FRA');
+  await expect(page.locator('#playBtn')).toBeEnabled({ timeout: 30000 });
+  expect(await shareText()).toBe(`Carbon Atlas — Germany, France in ${LAST}`);
+
+  await clearCountry(page, 0);
+  await clearCountry(page, 1);
+  // No empty list and no doubled space: just the year.
+  expect(await shareText()).toBe(`Carbon Atlas — ${LAST}`);
+});
+
+test(`rankings order both ends of a metric and the movers since ${FIRST}`, async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await openAtlas(page);
@@ -251,7 +322,13 @@ test('rankings order both ends of a metric and the movers since 1990', async ({ 
   expect(await scaleOf('#rankRiseList .rank-row:first-child .rank-fill')).toBeCloseTo(1, 2);
   expect(await scaleOf('#rankFallList .rank-row:first-child .rank-fill')).toBeCloseTo(1, 2);
   await page.getByRole('radio', { name: 'Amount' }).check();
-  await expect(page.locator('#rankRiseList .rank-row').first()).toContainText('+15.31 t');
+  // The biggest riser is the largest change from the first year to the last.
+  const [riser, rise1st] = Object.entries(data.metrics.co2_per_capita)
+    .filter(([, s]) => s[0] !== null && s[s.length - 1] !== null)
+    .map(([iso, s]) => [iso, s[s.length - 1] - s[0]])
+    .sort((a, b) => b[1] - a[1])[0];
+  await expect(page.locator('#rankRiseList .rank-row').first()).toContainText(nameOf(riser));
+  await expect(page.locator('#rankRiseList .rank-row').first()).toContainText(`+${rise1st.toFixed(2)} t`);
   const rise = await scaleOf('#rankRiseList .rank-row:first-child .rank-fill');
   const fall = await scaleOf('#rankFallList .rank-row:first-child .rank-fill');
   expect(Math.max(rise, fall)).toBeCloseTo(1, 2);
@@ -294,19 +371,19 @@ test('rankings order both ends of a metric and the movers since 1990', async ({ 
   await page.locator('#controlsPanel').getByRole('button', { name: 'Pause animation' }).click();
   await expect.poll(() => page.locator('.rank-row[data-exit]').count()).toBe(0);
 
-  // 1990 is the baseline, so the movers block says so instead of comparing it with itself.
+  // The first year is the baseline, so the movers block says so instead of comparing it with itself.
   await page.selectOption('#rankMetric', 'co2_per_capita');
   await setYear(page, 0);
   await expect(page.locator('#rankMoversPair')).toBeHidden();
-  await expect(page.locator('#rankMoveEmpty')).toContainText('Move the year past 1990');
+  await expect(page.locator('#rankMoveEmpty')).toContainText(`Move the year past ${FIRST}`);
   await expect(page.locator('#rankMoveSub')).toHaveText('');
-  await setYear(page, 34);
+  await setYear(page, data.years.length - 1);
   await expect(page.locator('#rankMoversPair')).toBeVisible();
 
   expect(errors).toEqual([]);
 });
 
-test('the map switches between level bands and change since 1990', async ({ page }) => {
+test(`the map switches between level bands and change since ${FIRST}`, async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await openAtlas(page);
@@ -316,13 +393,13 @@ test('the map switches between level bands and change since 1990', async ({ page
 
   await page.getByRole('radio', { name: 'Change' }).check();
   await expect(page).toHaveURL(/view=change/);
-  await expect(page.locator('#choroSub')).toContainText('since 1990');
+  await expect(page.locator('#choroSub')).toContainText(`since ${FIRST}`);
   await expect(page.locator('#choroLegend')).toContainText('Within ±5%');
   await expect(page.locator('#choroLegend')).toContainText('better for the planet');
   const usa = data.metrics.co2_per_capita.USA;
   const change = (usa[usa.length - 1] - usa[0]) / usa[0] * 100;
   const focus = page.locator('#choroFocus');
-  await expect(focus).toContainText('Since 1990');
+  await expect(focus).toContainText(`Since ${FIRST}`);
   await expect(focus).toContainText(change < 0 ? 'better for the planet' : 'worse for the planet');
 
   // Share metrics change in percentage points; GDP and population are never judged.
@@ -333,13 +410,13 @@ test('the map switches between level bands and change since 1990', async ({ page
   await expect(page.locator('#choroFocus')).not.toContainText('planet');
 
   await setYear(page, 0);
-  await expect(page.locator('#choroFocus')).toContainText('Move the year past 1990');
+  await expect(page.locator('#choroFocus')).toContainText(`Move the year past ${FIRST}`);
 
   await page.getByRole('radio', { name: 'Level' }).check();
   await expect(page).not.toHaveURL(/view=change/);
   await page.goto('/?view=change');
   await expect(page.getByRole('radio', { name: 'Change' })).toBeChecked({ timeout: 30000 });
-  await expect(page.locator('#choroSub')).toContainText('since 1990');
+  await expect(page.locator('#choroSub')).toContainText(`since ${FIRST}`);
   expect(errors).toEqual([]);
 });
 
@@ -368,8 +445,8 @@ test('clicking a country turns the globe to it and names it', async ({ page }) =
   }), { timeout: 10000 }).toBeLessThan(15);
 
   // The card restates a live figure, so it follows the year and the metric.
-  const egypt2024 = data.metrics.co2_per_capita.EGY[data.years.length - 1];
-  await expect(page.locator('#choroFlagValue')).toHaveText(egypt2024.toFixed(2) + ' t');
+  const egyptLast = data.metrics.co2_per_capita.EGY[data.years.length - 1];
+  await expect(page.locator('#choroFlagValue')).toHaveText(egyptLast.toFixed(2) + ' t');
   await setYear(page, 10);
   await expect(page.locator('#choroFlagValue')).toHaveText(data.metrics.co2_per_capita.EGY[10].toFixed(2) + ' t');
   await page.selectOption('#choroMetric', 'population');
@@ -383,13 +460,14 @@ test('themes update chart colors and mobile layout remains usable', async ({ pag
   await openAtlas(page);
   await page.screenshot({ path: 'test-results/atlas-desktop-light.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(() => page.locator('#scatterChart').evaluate(el => el.layout.paper_bgcolor)).toBe('#1a1a19');
+  await expect(page.locator('#scatterChart .highcharts-background')).toHaveAttribute('fill', '#1a1a19');
+  await expect(page.locator('#sm-co2 .highcharts-background')).toHaveAttribute('fill', '#1a1a19');
   await page.screenshot({ path: 'test-results/atlas-desktop-dark.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.locator('#cmp0')).toBeVisible();
   await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
-  await expect(page.locator('#yearReadout')).not.toHaveText('2024');
+  await expect(page.locator('#yearReadout')).not.toHaveText(String(LAST));
   await page.locator('#controlsPanel').getByRole('button', { name: 'Pause animation' }).click();
   // The headless renderer cannot capture past ~8192px in one texture, and the
   // mobile page is taller than that, so the reference lands in two halves.
@@ -620,8 +698,8 @@ test('dataset failures show a recovery action and keep controls disabled', async
   await expect(page.locator('#playBtn')).toBeEnabled({ timeout: 30000 });
 });
 
-test('a missing Plotly bundle shows a chart-library error', async ({ page }) => {
-  await page.route('**/_astro/plotly*', route => route.abort());
+test('a missing chart library shows a chart-library error', async ({ page }) => {
+  await page.route('**/_astro/highmaps*', route => route.abort());
   await page.goto('/');
   await expect(page.locator('#loadStatus')).toContainText('chart library could not load');
   await expect(page.locator('#playBtn')).toBeDisabled();
@@ -643,7 +721,7 @@ test('a trend chart with no data for the selected countries says so and names th
   await pickCountry(page, 0, 'Afghanistan', 'AFG');
   await expect(missing).toBeVisible();
   await expect(missing.locator('.sm-chip')).toHaveText(['Afghanistan']);
-  await expect(chart.locator('.scatterlayer .trace')).toHaveCount(2);
+  await expect(chart.locator('path.highcharts-graph')).toHaveCount(2);
 
   // None with data: an explicit empty state replaces the blank plot.
   await pickCountry(page, 1, 'Albania', 'ALB');
@@ -657,13 +735,13 @@ test('a trend chart with no data for the selected countries says so and names th
   await expect(missing).toBeHidden();
   // Metrics these countries do report keep drawing.
   await expect(page.locator('#sm-empty-co2')).toBeHidden();
-  await expect(page.locator('#sm-co2 .scatterlayer .trace')).toHaveCount(3);
+  await expect(page.locator('#sm-co2 path.highcharts-graph')).toHaveCount(3);
 
   // A country with observations brings the chart back.
   await pickCountry(page, 0, 'United States', 'USA');
   await expect(empty).toBeHidden();
   await expect(chart).toHaveCSS('visibility', 'visible');
-  await expect(chart.locator('.scatterlayer .trace')).toHaveCount(1);
+  await expect(chart.locator('path.highcharts-graph')).toHaveCount(1);
   await expect(missing.locator('.sm-chip')).toHaveText(['Albania', 'Andorra']);
 });
 
@@ -693,7 +771,7 @@ test('the timeline steps by year, labels its ends, and announces the year', asyn
   await play.click();
 
   // The ruler prints its decades and both ends.
-  await expect(page.locator('.ruler-label')).toHaveText(['1990', '2000', '2010', '2020', '2024']);
+  await expect(page.locator('.ruler-label')).toHaveText(data.years.filter(y => y % 10 === 0 || y === FIRST || y === LAST).map(String));
 });
 
 test('country slots open on click or typing, not on Tab, and show their colour state', async ({ page }) => {
@@ -717,15 +795,125 @@ test('a docked strip keeps the year and countries in reach once the controls scr
 
   await page.locator('#trends').scrollIntoViewIfNeeded();
   await expect(dock).toBeVisible();
-  await expect(dock.locator('#dockYear')).toHaveText('2024');
+  await expect(dock.locator('#dockYear')).toHaveText(String(LAST));
   await expect(dock.locator('[data-dock-slot] .dock-name')).toHaveText(['United States', 'China', 'India']);
 
   await dock.getByRole('button', { name: 'Previous year' }).click();
-  await expect(dock.locator('#dockYear')).toHaveText('2023');
-  await expect(page.locator('#yearReadout')).toHaveText('2023');
+  await expect(dock.locator('#dockYear')).toHaveText(String(data.years[data.years.length - 2]));
+  await expect(page.locator('#yearReadout')).toHaveText(String(data.years[data.years.length - 2]));
 
   // A country chip returns to the controls with that slot focused.
   await dock.getByRole('button', { name: 'Change country 2, China' }).click();
   await expect(page.locator('#cmp1')).toBeFocused();
   await expect(dock).toBeHidden();
+});
+
+// Rows and the hero fade in; axe would measure their contrast part-way through
+// the fade and report colours nobody reads. Scan the settled page.
+async function settleAnimations(page) {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+    .map(animation => animation.finished.catch(() => {}))));
+}
+
+test('no serious or critical accessibility violations on either page, light or dark', async ({ page }) => {
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const path of ['/', '/knowledge']) {
+      if (path === '/') await openAtlas(page);
+      else await page.goto(path);
+      await settleAnimations(page);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      const blocking = violations
+        .filter(violation => ['serious', 'critical'].includes(violation.impact))
+        .map(violation => `${violation.id}: ${violation.nodes.map(node => node.target.join(' ')).join(', ')}`);
+      expect(blocking, `${path} in ${scheme}`).toEqual([]);
+    }
+  }
+});
+
+test('the bubble and trend charts are images with summaries that follow the selection', async ({ page }) => {
+  await openAtlas(page);
+  const last = data.years.length - 1;
+  const scatter = page.locator('#scatterChart');
+  const trend = page.locator('#sm-co2_per_capita');
+  const usa = data.metrics.co2_per_capita.USA;
+  const label = locator => locator.getAttribute('aria-label');
+
+  // Each chart is one image to assistive tech; the SVG inside is hidden so a
+  // virtual cursor does not read bare tick labels.
+  for (const chart of ['#choroplethChart', '#scatterChart', ...Object.keys(data.metricMeta).map(m => `#sm-${m}`)]) {
+    await expect(page.locator(chart)).toHaveAttribute('role', 'img');
+    await expect(page.locator(`${chart} .highcharts-container`)).toHaveAttribute('aria-hidden', 'true');
+  }
+
+  // Trends: the whole record for each country, then the marked year.
+  expect(await label(trend)).toContain(
+    `United States ${usa[0].toFixed(2)} t in ${data.years[0]} to ${usa[last].toFixed(2)} t in ${data.years[last]}`);
+  expect(await label(trend)).toContain(`In ${data.years[last]}, the marked year: United States ${usa[last].toFixed(2)} t`);
+  // Population is spoken in millions and billions, not as ten digits.
+  expect(await label(page.locator('#sm-population'))).toMatch(new RegExp(`China [\\d.]+ billion in ${FIRST}`));
+
+  // Bubbles: the year, both axes, and where each selected country sits.
+  const gdp = data.metrics.gdp_per_capita.USA[last];
+  expect(await label(scatter)).toContain(`Bubble chart for ${data.years[last]}`);
+  expect(await label(scatter)).toContain(
+    `United States: GDP per capita $${gdp.toLocaleString('en-US', { maximumFractionDigits: 0 })}, CO2 per capita ${usa[last].toFixed(2)} t`);
+
+  // A new year moves both summaries.
+  await setYear(page, 10);
+  expect(await label(trend)).toContain(`In ${MID}, the marked year: United States ${usa[10].toFixed(2)} t`);
+  expect(await label(scatter)).toContain(`Bubble chart for ${MID}`);
+  expect(await label(scatter)).toContain(`CO2 per capita ${usa[10].toFixed(2)} t`);
+
+  // New axes are named.
+  const renewables = data.metricMeta.renewables_share_energy;
+  await page.selectOption('#scatterY', 'renewables_share_energy');
+  expect(await label(scatter)).toContain(`${renewables.label} (${renewables.unit}) against`);
+
+  // A new country replaces the old one, and a country without data is named.
+  await pickCountry(page, 0, 'Afghanistan', 'AFG');
+  expect(await label(trend)).toContain('Afghanistan');
+  expect(await label(trend)).not.toContain('United States');
+  expect(await label(page.locator('#sm-renewables_share_energy'))).toContain('No data for Afghanistan.');
+  expect(await label(scatter)).toContain('Afghanistan is not plotted');
+});
+
+// The static HTML is what a reader sees before the script runs, and what
+// search engines and link previews read, so it is checked raw rather than
+// after the client has rewritten the year outputs.
+test('every year range the build prints comes from the dataset', async ({ request }) => {
+  const start = data.years[0];
+  const end = data.years[data.years.length - 1];
+  const home = await (await request.get('/')).text();
+  const knowledge = await (await request.get('/knowledge')).text();
+  // The knowledge page's account quotes real years from its sources ("grown
+  // most since 1990", "Global Carbon Budget 2024"); only its head and the
+  // closing hand-off to the atlas describe the dataset.
+  const knowledgeAtlas = knowledge.slice(0, knowledge.indexOf('</head>')) +
+    knowledge.slice(knowledge.indexOf('id="line-06"'), knowledge.indexOf('class="sources-note"'));
+  const pages = { '/': home, '/knowledge': knowledgeAtlas };
+
+  const YEAR = '((?:19|20)\\d{2})';
+  const patterns = [
+    [new RegExp(`${YEAR}\\s*(?:–|&ndash;|&#8211;|-|/)\\s*${YEAR}`, 'g'), m => [m[1], m[2]].join() === [start, end].join()],
+    [new RegExp(`from ${YEAR} to ${YEAR}`, 'g'), m => [m[1], m[2]].join() === [start, end].join()],
+    [new RegExp(`(?:since|Play from|animation from) ${YEAR}`, 'g'), m => Number(m[1]) === start],
+    [new RegExp(`data-year-output[^>]*>${YEAR}<`, 'g'), m => Number(m[1]) === end],
+  ];
+  for (const [path, html] of Object.entries(pages)) {
+    // The social image's alt text transcribes the words baked into the image.
+    const checked = html.replace(/<meta (?:property|name)="(?:og|twitter):image:alt"[^>]*>/g, '');
+    const wrong = patterns.flatMap(([pattern, ok]) => [...checked.matchAll(pattern)].filter(m => !ok(m)).map(m => m[0]));
+    expect(wrong, `${path} prints a range that disagrees with the dataset`).toEqual([]);
+  }
+
+  // And the labels are there to check, not silently missing.
+  expect(home).toContain(`Play from ${start}`);
+  expect(home).toContain(`Biggest movers since ${start}`);
+  expect(home).toMatch(new RegExp(`complete ${start}(–|&ndash;)${end} record`));
+  expect([...home.matchAll(new RegExp(`data-year-output[^>]*>${end}<`, 'g'))]).toHaveLength(5);
+  expect(home).toContain(`${data.countries.length} countries and ${data.years.length} years`);
+  expect(home).toContain(`"temporalCoverage":"${start}/${end}"`);
+  expect(knowledgeAtlas).toContain(`${data.countries.length} countries`);
 });
