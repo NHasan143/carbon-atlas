@@ -8,6 +8,9 @@ const data = JSON.parse(readFileSync(new URL('../public/dataset.json', import.me
 const FIRST = data.years[0];
 const LAST = data.years[data.years.length - 1];
 const MID = data.years[10];
+// The Play button, idle: "Play animation" mid-timeline, or "Play from <first
+// year>" at the end, where it starts over. Its name always contains its label.
+const PLAY = /^Play( animation| from \d{4})$/;
 
 // Highcharts' UMD build registers itself as window._Highcharts, and each
 // chart's container carries its index in data-highcharts-chart.
@@ -26,7 +29,7 @@ async function openAtlas(page) {
   await expect(page.getByRole('heading', { name: 'The World View' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'GDP, Emissions and Population' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The Trends Side by Side' })).toBeVisible();
-  await expect(page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' })).toBeEnabled({ timeout: 30000 });
+  await expect(page.locator('#controlsPanel').getByRole('button', { name: PLAY })).toBeEnabled({ timeout: 30000 });
   // One library draws everything: the bubble chart, the six trends and the globe.
   await expect(page.locator('#scatterChart .highcharts-root, #smGrid .highcharts-root')).toHaveCount(7);
   await expect(page.locator('#scatterChart .highcharts-bubble-series .highcharts-point').first()).toBeVisible();
@@ -68,7 +71,7 @@ test('renders locally and keeps Play, Pause, slider, table, map and trends synch
   await openAtlas(page);
   await expect(page.locator('#compareTable tbody tr')).toHaveCount(3);
   await expect(page.locator('#yearReadout')).toHaveText(String(LAST));
-  await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
+  await page.locator('#controlsPanel').getByRole('button', { name: PLAY }).click();
   await expect(page.locator('#yearReadout')).not.toHaveText(String(LAST));
   await page.locator('#controlsPanel').getByRole('button', { name: 'Pause animation' }).click();
   const paused = await page.locator('#yearReadout').textContent();
@@ -362,7 +365,7 @@ test(`rankings order both ends of a metric and the movers since ${FIRST}`, async
 
   // Rows leaving the visible ten fade out of flow; the list never drops below ten.
   await page.selectOption('#rankMetric', 'co2_per_capita');
-  await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
+  await page.locator('#controlsPanel').getByRole('button', { name: PLAY }).click();
   for (let i = 0; i < 8; i++) {
     await page.waitForTimeout(150);
     expect(await page.locator('#rankTopList .rank-row:not([data-exit])').count()).toBe(10);
@@ -466,7 +469,7 @@ test('themes update chart colors and mobile layout remains usable', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.locator('#cmp0')).toBeVisible();
-  await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
+  await page.locator('#controlsPanel').getByRole('button', { name: PLAY }).click();
   await expect(page.locator('#yearReadout')).not.toHaveText(String(LAST));
   await page.locator('#controlsPanel').getByRole('button', { name: 'Pause animation' }).click();
   // The headless renderer cannot capture past ~8192px in one texture, and the
@@ -590,7 +593,7 @@ test('Play starts the music, and an explicit mute outranks it', async ({ page })
   expect(downloads.count).toBe(0);
 
   // Pressing Play is the gesture the browser wants, so the music may begin.
-  await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
+  await page.locator('#controlsPanel').getByRole('button', { name: PLAY }).click();
   await expect.poll(async () => (await sound()).pressed, { timeout: 5000 }).toBe('true');
   expect((await sound()).state).toBe('running');
   expect((await sound()).stored).toBe('on');
@@ -605,7 +608,7 @@ test('Play starts the music, and an explicit mute outranks it', async ({ page })
   expect((await sound()).stored).toBe('off');
 
   // Play must not talk a muted visitor back into sound.
-  await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
+  await page.locator('#controlsPanel').getByRole('button', { name: PLAY }).click();
   await page.waitForTimeout(1200);
   expect(await sound()).toMatchObject({ state: 'suspended', pressed: 'false', stored: 'off' });
   await page.locator('#controlsPanel').getByRole('button', { name: 'Pause animation' }).click();
@@ -613,8 +616,8 @@ test('Play starts the music, and an explicit mute outranks it', async ({ page })
   // And the refusal survives a reload.
   await page.reload();
   downloads.count = 0;
-  await expect(page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' })).toBeEnabled({ timeout: 30000 });
-  await page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' }).click();
+  await expect(page.locator('#controlsPanel').getByRole('button', { name: PLAY })).toBeEnabled({ timeout: 30000 });
+  await page.locator('#controlsPanel').getByRole('button', { name: PLAY }).click();
   await page.waitForTimeout(1200);
   expect(downloads.count).toBe(0);
   expect((await sound()).state).toBe(null);
@@ -625,7 +628,7 @@ test('the sound control stays away when no track is installed', async ({ page })
   await page.route('**/audio/*', route => route.fulfill({ status: 404, body: '' }));
   const { downloads } = await probeAudio(page);
   await page.goto('/');
-  await expect(page.locator('#controlsPanel').getByRole('button', { name: 'Play animation' })).toBeEnabled({ timeout: 30000 });
+  await expect(page.locator('#controlsPanel').getByRole('button', { name: PLAY })).toBeEnabled({ timeout: 30000 });
   await expect(page.locator('[data-sound-toggle]')).toBeHidden();
   expect(downloads.count).toBe(0);
 });
@@ -753,7 +756,7 @@ test('the timeline steps by year, labels its ends, and announces the year', asyn
 
   // At the last year Play says it will start over, instead of rewinding silently.
   await expect(slider).toHaveAttribute('aria-valuetext', String(data.years[last]));
-  await expect(play).toHaveAccessibleName(`Play animation from ${data.years[0]}`);
+  await expect(play).toHaveAccessibleName(`Play from ${data.years[0]}`);
   await expect(play).not.toHaveAttribute('aria-pressed', /.*/);
   await expect(page.locator('#yearNext')).toHaveAttribute('aria-disabled', 'true');
 

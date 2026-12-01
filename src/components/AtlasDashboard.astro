@@ -1160,7 +1160,9 @@ function initAtlas(){
     var playing = !!playTimer;
     var atEnd = currentYearIdx >= YEARS.length - 1;
     var label = playing ? "Pause" : atEnd ? "Play from " + YEARS[0] : "Play";
-    var name = playing ? "Pause animation" : atEnd ? "Play animation from " + YEARS[0] : "Play animation";
+    // The spoken name contains the visible label, so a voice-control user can
+    // say what they see (WCAG 2.5.3). "Play" and "Pause" sit inside the others.
+    var name = playing ? "Pause animation" : atEnd ? "Play from " + YEARS[0] : "Play animation";
     element("playLabel").textContent = label;
     element("playIcon").style.display = playing ? "none" : "block";
     element("pauseIcon").style.display = playing ? "block" : "none";
